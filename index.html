@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>THE LAST NIGHT</title>
+
+<style>
+* {
+    box-sizing: border-box;
+    user-select: none;
+}
+
+body {
+    margin: 0;
+    background: #050505;
+    color: white;
+    font-family: Arial, sans-serif;
+    overflow: hidden;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100vh;
+    background: #080808;
+    touch-action: none;
+}
+
+#menu {
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(#252020, #000);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    z-index: 5;
+}
+
+.box {
+    padding: 25px;
+    max-width: 400px;
+}
+
+h1 {
+    color: #d00000;
+    font-size: 38px;
+    letter-spacing: 4px;
+    text-shadow: 0 0 15px red;
+}
+
+p {
+    color: #ccc;
+    line-height: 1.7;
+}
+
+button {
+    background: #8b0000;
+    color: white;
+    border: 1px solid #c00;
+    padding: 13px 20px;
+    border-radius: 8px;
+    font-size: 17px;
+    cursor: pointer;
+}
+
+button:active {
+    background: #e00000;
+}
+
+#hud {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 16px;
+    pointer-events: none;
+    text-shadow: 0 0 5px red;
+}
+
+#controls {
+    position: fixed;
+    bottom: 15px;
+    left: 15px;
+    right: 15px;
+    display: flex;
+    justify-content: space-between;
+    align-items: end;
+}
+
+.pad {
+    display: grid;
+    grid-template-columns: 55px 55px 55px;
+    gap: 4px;
+}
+
+.pad button {
+    width: 55px;
+    height: 55px;
+    padding: 0;
+    background: #333a;
+    border-color: #777;
+}
+
+#up { grid-column: 2; }
+#left { grid-column: 1; }
+#down { grid-column: 2; }
+#right { grid-column: 3; }
+
+#action {
+    width: 75px;
+    height: 75px;
+    border-radius: 50%;
+    background: #650000dd;
+}
+
+#message {
+    position: fixed;
+    top: 43%;
+    width: 100%;
+    text-align: center;
+    color: #ff3333;
+    font-size: 22px;
+    text-shadow: 0 0 10px red;
+    pointer-events: none;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+    <span id="keyCount">KEYS: 0/3</span>
+    <span>THE LAST NIGHT</span>
+</div>
+
+<div id="message"></div>
+
+<div id="controls">
+    <div class="pad">
+        <button id="up">▲</button>
+        <button id="left">◀</button>
+        <button id="down">▼</button>
+        <button id="right">▶</button>
+    </div>
+    <button id="action">USE</button>
+</div>
+
+<div id="menu">
+    <div class="box">
+        <h1>THE LAST NIGHT</h1>
+        <p>
+            You are trapped inside an abandoned house.<br>
+            Find the three keys.<br>
+            Avoid the creature.<br>
+            Escape before it's too late.
+        </p>
+        <button id="start">START GAME</button>
+    </div>
+</div>
+
+<script>
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const TILE = 40;
+
+const map = [
+"####################",
+"#..................#",
+"#..##....#.........#",
+"#..##....#....##...#",
+"#........#....##...#",
+"####.#####........##",
+"#..................#",
+"#....##......##....#",
+"#....##......##....#",
+"#..................#",
+"#..####............#",
+"#.............###..#",
+"#.............###..#",
+"#..................#",
+"####################"
+];
+
+let player;
+let monster;
+let keys;
+let collected;
+let running = false;
+let won = false;
+let lost = false;
+
+let pressed = {};
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+
+window.addEventListener("resize", resize);
+resize();
+
+function resetGame() {
+    player = {
+        x: 60,
+        y: 60,
+        speed: 165,
+        size: 18
+    };
+
+    monster = {
+        x: 700,
+        y: 500,
+        speed: 65,
+        size: 23
+    };
+
+    keys = [
+        {x: 300, y: 100, found: false},
+        {x: 580, y: 300, found: false},
+        {x: 180, y: 500, found: false}
+    ];
+
+    collected = 0;
+    won = false;
+    lost = false;
+
+    document.getElementById("keyCount").textContent = "KEYS: 0/3";
+    document.getElementById("message").textContent = "";
+}
+
+function wallAt(x, y) {
+    let col = Math.floor(x / TILE);
+    let row = Math.floor(y / TILE);
+
+    if (
+        row < 0 || row >= map.length ||
+        col < 0 || col >= map[0].length
+    ) return true;
+
+    return map[row][col] === "#";
+}
+
+function canMove(x, y) {
+    let r = 12;
+
+    return !(
+        wallAt(x-r, y-r) ||
+        wallAt(x+r, y-r) ||
+        wallAt(x-r, y+r) ||
+        wallAt(x+r, y+r)
+    );
+}
+
+function startGame() {
+    resetGame();
+    running = true;
+    document.getElementById("menu").style.display = "none";
+}
+
+document.getElementById("start").onclick = startGame;
+
+function movePlayer(dx, dy, dt) {
+    let nx = player.x + dx * player.speed * dt;
+    let ny = player.y + dy * player.speed * dt;
+
+    if (canMove(nx, player.y)) player.x = nx;
+    if (canMove(player.x, ny)) player.y = ny;
+}
+
+function update(dt) {
+
+    if (!running) return;
+
+    let dx = 0;
+    let dy = 0;
+
+    if (pressed["ArrowUp"] || pressed["w"]) dy--;
+    if (pressed["ArrowDown"] || pressed["s"]) dy++;
+    if (pressed["ArrowLeft"] || pressed["a"]) dx--;
+    if (pressed["ArrowRight"] || pressed["d"]) dx++;
+
+    let length = Math.hypot(dx, dy);
+
+    if (length > 0) {
+        dx /= length;
+        dy /= length;
+        movePlayer(dx, dy, dt);
+    }
+
+    for (let key of keys) {
+        if (!key.found) {
+            let d = Math.hypot(
+                player.x - key.x,
+                player.y - key.y
+            );
+
+            if (d < 24) {
+                key.found = true;
+                collected++;
+
+                document.getElementById("keyCount").textContent =
+                    "KEYS: " + collected + "/3";
+
+                document.getElementById("message").textContent =
+                    "KEY FOUND!";
+
+                setTimeout(() => {
+                    document.getElementById("message").textContent = "";
+                }, 1200);
+            }
+        }
+    }
+
+    let mx = player.x - monster.x;
+    let my = player.y - monster.y;
+    let distance = Math.hypot(mx, my);
+
+    if (distance > 1) {
+        let speed = monster.speed;
+
+        let nx = monster.x + (mx / distance) * speed * dt;
+        let ny = monster.y + (my / distance) * speed * dt;
+
+        if (canMove(nx, monster.y)) monster.x = nx;
+        if (canMove(monster.x, ny)) monster.y = ny;
+    }
+
+    if (distance < 25) {
+        loseGame();
+    }
+
+    let exitDistance = Math.hypot(
+        player.x - 740,
+        player.y - 540
+    );
+
+    if (exitDistance < 30 && collected === 3) {
+        winGame();
+    }
+}
+
+function loseGame() {
+    running = false;
+    lost = true;
+
+    document.getElementById("menu").style.display = "flex";
+
+    document.querySelector("#menu h1").textContent = "YOU DIED";
+
+    document.querySelector("#menu p").textContent =
+        "The creature caught you. Try again.";
+
+    document.getElementById("start").textContent = "TRY AGAIN";
+}
+
+function winGame() {
+    running = false;
+    won = true;
+
+    document.getElementById("menu").style.display = "flex";
+
+    document.querySelector("#menu h1").textContent = "YOU ESCAPED";
+
+    document.querySelector("#menu p").textContent =
+        "You found all the keys and escaped the haunted house.";
+
+    document.getElementById("start").textContent = "PLAY AGAIN";
+}
+
+function draw() {
+
+    ctx.fillStyle = "#080808";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (!player) return;
+
+    let cameraX = player.x - canvas.width / 2;
+    let cameraY = player.y - canvas.height / 2;
+
+    ctx.save();
+    ctx.translate(-cameraX, -cameraY);
+
+    for (let r = 0; r < map.length; r++) {
+        for (let c = 0; c < map[r].length; c++) {
+
+            let x = c * TILE;
+            let y = r * TILE;
+
+            if (map[r][c] === "#") {
+                ctx.fillStyle = "#252525";
+                ctx.fillRect(x, y, TILE, TILE);
+
+                ctx.strokeStyle = "#383838";
+                ctx.strokeRect(x, y, TILE, TILE);
+            } else {
+                ctx.fillStyle = "#111";
+                ctx.fillRect(x, y, TILE, TILE);
+            }
+        }
+    }
+
+    // Exit door
+    ctx.fillStyle = collected === 3 ? "#00aa44" : "#551111";
+    ctx.fillRect(720, 520, 40, 40);
+
+    ctx.fillStyle = "white";
+    ctx.font = "12px Arial";
+    ctx.fillText("EXIT", 723, 515);
+
+    // Keys
+    for (let key of keys) {
+        if (!key.found) {
+            ctx.fillStyle = "#ffd700";
+            ctx.beginPath();
+            ctx.arc(key.x, key.y, 9, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillRect(key.x + 5, key.y - 3, 13, 5);
+        }
+    }
+
+    // Monster
+    ctx.fillStyle = "#a00000";
+    ctx.beginPath();
+    ctx.arc(monster.x, monster.y, monster.size, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "white";
+    ctx.fillRect(monster.x - 9, monster.y - 6, 5, 5);
+    ctx.fillRect(monster.x + 5, monster.y - 6, 5, 5);
+
+    // Player
+    ctx.fillStyle = "#ddd";
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Darkness
+    ctx.restore();
+
+    let gradient = ctx.createRadialGradient(
+        canvas.width / 2,
+        canvas.height / 2,
+        35,
+        canvas.width / 2,
+        canvas.height / 2,
+        210
+    );
+
+    gradient.addColorStop(0, "rgba(0,0,0,0)");
+    gradient.addColorStop(1, "rgba(0,0,0,0.96)");
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+let lastTime = 0;
+
+function loop(time) {
+    let dt = Math.min((time - lastTime) / 1000, 0.04);
+    lastTime = time;
+
+    update(dt);
+    draw();
+
+    requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+
+// Keyboard
+window.addEventListener("keydown", e => {
+    pressed[e.key] = true;
+});
+
+window.addEventListener("keyup", e => {
+    pressed[e.key] = false;
+});
+
+// Mobile controls
+function bindButton(id, key) {
+    let button = document.getElementById(id);
+
+    button.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        pressed[key] = true;
+    });
+
+    button.addEventListener("pointerup", () => {
+        pressed[key] = false;
+    });
+
+    button.addEventListener("pointerleave", () => {
+        pressed[key] = false;
+    });
+
+    button.addEventListener("pointercancel", () => {
+        pressed[key] = false;
+    });
+}
+
+bindButton("up", "ArrowUp");
+bindButton("down", "ArrowDown");
+bindButton("left", "ArrowLeft");
+bindButton("right", "ArrowRight");
+
+document.getElementById("action").onclick = () => {
+    if (collected === 3) {
+        document.getElementById("message").textContent =
+            "Find the green EXIT door!";
+    } else {
+        document.getElementById("message").textContent =
+            "Find all 3 keys!";
+    }
+
+    setTimeout(() => {
+        document.getElementById("message").textContent = "";
+    }, 1500);
+};
+
+resetGame();
+
+</script>
+</body>
+</html>
